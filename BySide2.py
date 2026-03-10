@@ -2,7 +2,7 @@ import sys
 import webbrowser
 from typing import Callable
 
-from PySide6.QtCore import Qt, QRect, Signal, QPoint, QTimer
+from PySide6.QtCore import Qt, QRect, QPoint, QTimer, Signal
 from PySide6.QtGui import QFont, QPixmap, QColor, QPen, QPainter
 from PySide6.QtWidgets import QPushButton, QWidget, QScrollArea, QLabel, QButtonGroup, QAbstractButton, QCheckBox, \
     QLineEdit
@@ -56,7 +56,7 @@ class BScrollArea(QWidget):
         self.scroll_widget = QWidget(self)
         self.current_y = 0
 
-        self.neg_margin = 16
+        self.neg_margin = 18
 
         self.scroll_area.setWidget(self.scroll_widget)
 
@@ -94,6 +94,10 @@ class BScrollArea(QWidget):
         self.widgets = []
         self.current_y = 0
 
+    def setWidget(self, widget: QWidget):
+        self.scroll_widget = widget
+        self.scroll_area.setWidget(widget)
+
 
 class ClickableLabel(QLabel):
     clicked = Signal()
@@ -110,10 +114,10 @@ class ClickableLabel(QLabel):
 
 
 class ClickablePicture(ClickableLabel):
-    def __init__(self, parent, pixmap: QPixmap, hss: str = '{ border: 3px solid rgba(219, 112, 147, 154); }'):
+    def __init__(self, parent, pixmap: QPixmap, hss: str = '{ border: 2px solid rgba(219, 112, 147, 154); }'):
         super().__init__(parent)
         self.setPixmap(pixmap)
-        self.setStyleSheet('''QLabel { border: 3px solid transparent; }
+        self.setStyleSheet('''QLabel { border: 2px solid transparent; }
             QLabel:hover ''' + hss)
 
 
@@ -244,6 +248,9 @@ class WidgetGrid(QWidget):
     def setChildSize(self, childSize: tuple[int, int]):
         self.childSize = childSize
 
+    def setGridSize(self, gridSize: tuple[int, int]):
+        self.gridSize = gridSize
+
     def addWidget(self, widget: QWidget):
         widget.setParent(self)
         self.widgets.append(widget)
@@ -258,7 +265,7 @@ class WidgetGrid(QWidget):
 
             if i > self.gridSize[0] * self.gridSize[1]:
                 print('Too many widgets to be moved.')
-            coord = (i // self.childSize[0], i % self.childSize[0])
+            coord = (i // self.gridSize[0], i % self.gridSize[0])
             widget.move(coord[0] * self.childSize[0], coord[1] * self.childSize[1])
 
     def resize(self, w: int, h: int):
@@ -527,10 +534,20 @@ class BPageManager:
     def __init__(self, parent: QWidget):
         self.parent = parent
         self.page = []
+        self.backspace = None
+        self.home = None
 
         self.veil = QWidget()
         self.veil.setHidden(True)
         self.veil.setVisible(False)
+
+    def setReturnButton(self, button: ClickableLabel | QAbstractButton):
+        self.backspace = button
+        self.backspace.clicked.connect(self.returnToLast)
+
+    def setHomeButton(self, button: ClickableLabel | QAbstractButton):
+        self.home = button
+        self.home.clicked.connect(self.returnToZero)
 
     def addPage(self, page: QWidget):
         for i in self.page:
@@ -540,6 +557,7 @@ class BPageManager:
         page.setParent(self.parent)
 
     def returnToLast(self):
+        # print('Return to last page')
         if not self.page:
             return
         pageToDel = self.page.pop()
@@ -549,13 +567,14 @@ class BPageManager:
         self.page[-1].setHidden(False)
 
     def returnToZero(self):
+        # print('Return to zero')
         for i in self.page:
             i.setHidden(True)
             i.setParent(self.veil)
         self.page = []
 
 
-SMALL_FONT = BFont(12, 'Times New Roman')
-SM_FONT = BFont(13, 'Times New Roman')
-MED_FONT = BFont(14, 'Times New Roman')
-BIG_FONT = BFont(16, 'Times New Roman')
+SMALL_FONT = BFont(12, 'Georgia')
+SM_FONT = BFont(13, 'Georgia')
+MED_FONT = BFont(14, 'Georgia')
+BIG_FONT = BFont(16, 'Georgia')
