@@ -5,7 +5,6 @@ from PySide6.QtCore import QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMainWindow, QWidget, QTabWidget
 
-from BySide2 import ClickablePicture
 from config import en_US
 from netwk import search_for_torrent
 from ui import Downloader, Bank

@@ -1,17 +1,13 @@
-import sys
-
 from PySide6.QtCore import Signal
-from PySide6.QtGui import Qt, QPixmap, QImage
-from PySide6.QtWidgets import QLabel, QWidget, QApplication, QLineEdit, QMainWindow, QPushButton, QVBoxLayout, \
-    QScrollArea
-from pypinyin import slug, STYLE_NORMAL
+from PySide6.QtGui import Qt, QPixmap
+from PySide6.QtWidgets import QLabel, QWidget, QApplication, QLineEdit, QMainWindow, QScrollArea
 from pyperclip import copy as copyToClipboard
+from pypinyin import slug, STYLE_NORMAL
 
 from BySide2 import ClickableText, SMALL_FONT, BFont, BLineWidget, MED_FONT, BScrollArea, SM_FONT, BComboBox, \
     ClickablePicture, BPageManager, WidgetGrid
-from config import en_US, read_json, save_json
-from netwk import get_picture_bgm
-from bank import bank as banklist, refresh_from_bank
+from bank import bank as banklist
+from config import en_US, read_json
 
 GROUPS: dict[str, str] = read_json('groups.json')
 SORTS: dict[str, str] = read_json('sorts.json')
@@ -297,6 +293,7 @@ class BankMainPage(QWidget):
 
 
 def activate():
+    import sys
     app = QApplication(sys.argv)
     window = QMainWindow()
     window.setFixedSize(1280, 720)
