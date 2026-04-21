@@ -1,3 +1,5 @@
+from os import startfile
+
 from PySide6.QtCore import Signal
 from PySide6.QtGui import Qt, QPixmap
 from PySide6.QtWidgets import QLabel, QWidget, QApplication, QLineEdit, QMainWindow, QScrollArea
@@ -149,7 +151,8 @@ class DownloadEntry(QWidget):
         self.line2 = BLineWidget((0, 49), (1000, 49), parent=self, width=2, color=(100, 100, 100))
 
     def process_download(self):
-        copyToClipboard(self.url)
+        # copyToClipboard(self.url)
+        startfile(self.url)
 
 
 class Bank(QWidget):

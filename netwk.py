@@ -3,6 +3,8 @@ from xml.etree import ElementTree as ET
 
 import requests as rq
 
+from config import SubjectInfo, SingleEpisodeInfo, SingleLinkInfo, AIOEncoder
+
 TOKENS = {
     'AniMe_Dev_0.1.0': 'O4Lue7jSHf0tw5uT2kZcBdYrCmcXhuVd5IXpcqcM'
 }
@@ -55,84 +57,76 @@ class Parser:
         self.data = data
         self.parser_type = parser_type
 
-    def parse_subject(self):
+    def parse_subject(self) -> SubjectInfo:
         data = self.data
         infobox1 = data['infobox']
         infobox2 = infobox1.copy()
         weekday = 'Unknown'
+        nickname = []
         for i in infobox1:  # Aquire Weekday
             if i['key'] == '放送星期':
                 weekday = i['value']
                 infobox2.remove(i)
+            if i['key'] == '别名':
+                nickname = [i['v'] for i in i['value']]
+                infobox2.remove(i)
             if i['key'] == '中文名' or i['key'] == '话数' or i['key'] == '放送开始' or i['key'] == '播放结束':
                 infobox2.remove(i)
 
-        parsed_data = \
-            {
-                'subject_id': data['id'],
-                'date': data['date'],
-                'weekday': weekday,
-                'platform': data['platform'],
-                'thumb': data['images']['medium'],
-                'description': data['summary'],
-                'staff': {i['key']: i['value'] for i in infobox2},
-                'name': {'ori': data['name'],
-                         'cn': data['name_cn']},
-                'tags': [(i['name'], i['count']) for i in data['tags']],
-                'score': data['rating']['score'],
-                'ratings': data['rating']['count'],
-                'collection': data['collection'],
-                'sub_entry': data['total_episodes'],
-                'episodes': data['eps']
-            }
+        parsed_data = SubjectInfo(
+                id = data['id'],
+                nickname = nickname,
+                date = data['date'],
+                weekday = weekday,
+                platform = data['platform'],
+                thumb = data['images']['medium'],
+                desc = data['summary'],
+                staff = {i['key']: i['value'] for i in infobox2},
+                name = {'ori': data['name'],
+                        'cn': data['name_cn']},
+                tags = [(i['name'], i['count']) for i in data['tags']],
+                score = data['rating']['score'],
+                rating = data['rating']['count'],
+                collection = data['collection'],
+                subentry = data['total_episodes'],
+                episode  = data['eps']
+            )
         return parsed_data
 
-    def parse_episodes(self):
+    def parse_episodes(self) -> dict[str, list[SingleEpisodeInfo]]:
         data = self.data['data']
+        allepisodes = {0: [], 1: [], 2: [], 3: [], 4: []}
+        for i in data:
+            epi = SingleEpisodeInfo(
+                date=i['airdate'],
+                name={'ori': i['name'],
+                      'cn': i['name_cn']},
+                length=i['duration'],
+                desc=i['desc'],
+                index=i['ep'])
+            if i['type'] > 3:
+                allepisodes[4].append(epi)
+                continue
+            allepisodes[i['type']].append(epi)
         parsed_data = \
-            {'main': [{'date': i['airdate'],
-                       'name': {'ori': i['name'],
-                                'cn': i['name_cn']},
-                       'length': i['duration'],
-                       'description': i['desc'],
-                       'ep_index': i['ep']} for i in data if i['type'] == 0],
-             'opening': [{'date': i['airdate'],
-                          'name': {'ori': i['name'],
-                                   'cn': i['name_cn']},
-                          'length': i['duration'],
-                          'description': i['desc'],
-                          'ep_index': i['ep']} for i in data if i['type'] == 2],
-             'ending': [{'date': i['airdate'],
-                         'name': {'ori': i['name'],
-                                  'cn': i['name_cn']},
-                         'length': i['duration'],
-                         'description': i['desc'],
-                         'ep_index': i['ep']} for i in data if i['type'] == 3],
-             'special': [{'date': i['airdate'],
-                          'name': {'ori': i['name'],
-                                   'cn': i['name_cn']},
-                          'length': i['duration'],
-                          'description': i['desc'],
-                          'ep_index': i['ep']} for i in data if i['type'] == 1],
-             'else': [{'date': i['airdate'],
-                       'name': {'ori': i['name'],
-                                'cn': i['name_cn']},
-                       'length': i['duration'],
-                       'description': i['desc'],
-                       'ep_index': i['ep']} for i in data if i['type'] > 3]}
+            {'main': allepisodes[0],
+             'opening': allepisodes[2],
+             'ending': allepisodes[3],
+             'special': allepisodes[1],
+             'else': allepisodes[4]}
         return parsed_data
 
-    def parse_links(self):
+    def parse_links(self) -> list[SingleLinkInfo]:
         data = self.data
         parsed_data = \
             [
-                {
-                    'name': {'ori': i['name'],
-                             'cn': i['name_cn']},
-                    'thumb': i['images']['medium'],
-                    'relation': i['relation'],
-                    'subject_id': i['id']
-                } for i in data if i['type'] == 2
+                SingleLinkInfo(
+                    name = {'ori': i['name'],
+                            'cn': i['name_cn']},
+                    thumb = i['images']['medium'],
+                    definition = i['relation'],
+                    id = i['id']
+                ) for i in data if i['type'] == 2
             ]
         return parsed_data
 
@@ -194,7 +188,7 @@ def activate5():
 def activate6():
     js = allInfoOf(400602)
     with open('test7.json', 'w', encoding='utf-8') as f:
-        json.dump(js, f, ensure_ascii=False, indent=4)
+        json.dump(js, f, cls=AIOEncoder, ensure_ascii=False, indent=4)
 
 
 if __name__ == '__main__':
