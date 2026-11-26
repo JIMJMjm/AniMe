@@ -66,15 +66,23 @@ def save_json(data, filename):
         jsondump(data, f, cls=AIOEncoder, ensure_ascii=False, indent=2)
 
 
-en_US = {'TAB_downloader': 'Downloader',
+en_US = {'TAB_retriever': 'Retriever',
          'TAB_subtracker': 'Subtracker',
          'TAB_bank': 'Bank',
-         'dl_label_search': 'Search:',
-         'dl_label_download': 'Download',
-         'dl_label_releaser': 'Releaser:',
          'dl_label_kw': 'Keywords:',
          'dl_label_group': 'Group id:',
          'dl_label_st': 'Sort id:',
+         'dl_label_releaser': 'Releaser:',
          'dl_label_result': 'Results:',
+         'dl_placeholder_kw': 'Type keywords and press Enter to search',
+         'dl_placeholder_groups': 'All groups',
+         'dl_placeholder_sorts': 'All sorts',
          'dl_button_search': 'Search',
-         'bank_add_entry': '+ Entry',}
+         'dl_button_download': 'Download',
+         'dl_summary': '{total} entries  ·  {selected} selected',
+         'dl_hint': 'Click a result to select it; hold and drag to select several.',
+         'dl_tip_download': 'Open every checked result in your downloader.',
+         'dl_no_selection': 'No result selected.',
+         'dl_downloading': 'Opened {count} selected link(s) in the downloader.',
+         'dl_download_failed': 'Could not open the selected link(s).',
+         'bank_add_entry': '+ Entry'}

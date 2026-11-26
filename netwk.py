@@ -1,4 +1,5 @@
 import json
+from email.utils import parsedate_to_datetime
 from xml.etree import ElementTree as ET
 
 import requests as rq
@@ -36,17 +37,28 @@ def get_picture_bgm(url):
     return r1.content
 
 
+def parse_pub_date(text: str) -> str:
+    """Turn an RSS ``pubDate`` value into the ``YYYY-MM-DD`` release date."""
+    if not text:
+        return ''
+    try:
+        return parsedate_to_datetime(text).strftime('%Y-%m-%d')
+    except (TypeError, ValueError):
+        return ''
+
+
 def search_for_torrent(kw, sort_id, group_id):
-    r1 = rq.get('https://dmhy.11111118.xyz/topics/rss/rss.xml?'
-                f'keyword={kw}&sort_id={sort_id}&team_id={group_id}',
-                headers=HEADER1)
+    r1 = rq.get('https://dmhy.11111118.xyz/topics/rss/rss.xml',
+                params={'keyword': kw, 'sort_id': sort_id, 'team_id': group_id},
+                headers=HEADER1, timeout=30)
     etree = ET.fromstring(r1.content)
     items = etree.findall('.//item')
     items = items[:100]
     parsed_items = [{
-        'title': item.find('title').text,
-        'author': item.find('author').text,
-        'category': item.find('category').text,
+        'title': item.findtext('title'),
+        'author': item.findtext('author'),
+        'category': item.findtext('category'),
+        'date': parse_pub_date(item.findtext('pubDate')),
         'url': item.find('enclosure').attrib['url']
     } for item in items]
     return parsed_items

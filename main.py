@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QWidget, QTabWidget
 
 from config import en_US
 from netwk import search_for_torrent
-from ui import Downloader, Bank
+from ui import Retriever, Bank
 
 
 class WorkerRunnable(QRunnable):
@@ -25,6 +25,7 @@ class WorkerRunnable(QRunnable):
 
 class MainWindow(QMainWindow):
     useFuncAs = Signal(object, object)
+    searchFinished = Signal()
 
     def __init__(self):
         super().__init__()
@@ -37,9 +38,9 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(self)
         self.tabs.setGeometry(0, 0, 1280, 720)
 
-        self.downloader = Downloader(self)
+        self.retriever = Retriever(self)
 
-        self.tabs.addTab(self.downloader, en_US['TAB_downloader'])
+        self.tabs.addTab(self.retriever, en_US['TAB_retriever'])
 
         self.subtracker = QWidget(self)
         self.subtracker.setGeometry(0, 0, 1280, 720)
@@ -53,19 +54,41 @@ class MainWindow(QMainWindow):
     def startTask(self, task, *args, callback=lambda: None, **kwargs):
         self.threadpool.start(WorkerRunnable(task, callback, *args, **kwargs))
 
+    def startSearch(self):
+        retriever = self.retriever
+        if retriever.busy:
+            return
+        retriever.busy = True
+        self.startTask(self.searchForTorrent)
+
     def searchForTorrent(self):
-        dld = self.downloader
-        dld.stateChanged.emit('Searching for Entry...')
-        pis = search_for_torrent(*dld.searchFromText())
-        dld.stateChanged.emit(f'{len(pis)} entries found. Generating Widgets...')
-        self.useFuncAs.emit(dld.generateEntry, pis)
-        dld.stateChanged.emit(f'{len(pis)} entries found and shown.')
+        retriever = self.retriever
+        try:
+            pis = search_for_torrent(*retriever.searchFromText())
+        except Exception as error:
+            retriever.stateChanged.emit(f'Search failed: {error}')
+            self.searchFinished.emit()
+            return
+        retriever.stateChanged.emit(f'{len(pis)} entries found. Generating Widgets...')
+        self.useFuncAs.emit(retriever.generateEntry, pis)
+        retriever.stateChanged.emit(f'{len(pis)} entries found and shown.')
+        self.searchFinished.emit()
+
+    def finishSearch(self):
+        self.retriever.busy = False
+
+    def applyFunc(self, func, arg):
+        func(arg)
 
     def setConnection(self):
-        self.useFuncAs.connect(lambda func, arg: func(arg))
+        self.useFuncAs.connect(self.applyFunc)
+        self.searchFinished.connect(self.finishSearch)
 
-        self.downloader.start_search.clicked.connect(lambda: self.startTask(self.searchForTorrent))
-        self.downloader.stateChanged.connect(self.downloader.setCurrentState)
+        retriever = self.retriever
+        retriever.start_search.clicked.connect(self.startSearch)
+        retriever.le_search.returnPressed.connect(self.startSearch)
+        retriever.start_download.clicked.connect(retriever.downloadSelected)
+        retriever.stateChanged.connect(retriever.setCurrentState)
 
 
 def activate():

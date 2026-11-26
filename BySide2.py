@@ -2,10 +2,10 @@ import sys
 import webbrowser
 from typing import Callable
 
-from PySide6.QtCore import Qt, QRect, QPoint, QTimer, Signal
-from PySide6.QtGui import QFont, QPixmap, QColor, QPen, QPainter
+from PySide6.QtCore import Qt, QRect, QPoint, QRectF, QEvent, QTimer, Signal
+from PySide6.QtGui import QFont, QPixmap, QColor, QPen, QPainter, QPainterPath, QCursor
 from PySide6.QtWidgets import QPushButton, QWidget, QScrollArea, QLabel, QButtonGroup, QAbstractButton, QCheckBox, \
-    QLineEdit
+    QLineEdit, QToolTip
 from rapidfuzz import process
 from typing_extensions import overload
 
@@ -49,12 +49,13 @@ class ExitButton(QPushButton):
 
 # noinspection PyArgumentList,PyMethodOverriding
 class BScrollArea(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, delete_on_clear: bool = False):
         super().__init__(parent)
         self.widgets = []
         self.scroll_area = QScrollArea(self)
         self.scroll_widget = QWidget(self)
         self.current_y = 0
+        self.delete_on_clear = delete_on_clear
 
         self.neg_margin = 18
 
@@ -91,12 +92,262 @@ class BScrollArea(QWidget):
             i.setHidden(True)
             i.setVisible(False)
             i.setParent(self)
+            if self.delete_on_clear:
+                i.deleteLater()
         self.widgets = []
         self.current_y = 0
 
     def setWidget(self, widget: QWidget):
         self.scroll_widget = widget
         self.scroll_area.setWidget(widget)
+
+
+class BCheckBox(QCheckBox):
+    """A compact checkbox whose indicator is drawn by hand.
+
+    Rows built on :class:`BSelectableRow` are transparent for mouse events, so
+    the check box is toggled by the row/area that owns it rather than by
+    native mouse handling.  It keeps the ``QCheckBox`` state API and signals.
+    """
+
+    def __init__(self, parent=None, box_size: int = 18,
+                 accent: tuple[int, int, int] = (47, 124, 246),
+                 border: tuple[int, int, int] = (168, 180, 196)):
+        super().__init__(parent)
+        self.box_size = box_size
+        self.accent = QColor(*accent)
+        self.border = QColor(*border)
+        self.setFixedSize(box_size + 2, box_size + 2)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        side = self.box_size
+        x = (self.width() - side) / 2
+        y = (self.height() - side) / 2
+        box = QRectF(x, y, side, side)
+
+        if self.isChecked():
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(self.accent)
+            painter.drawRoundedRect(box, 4, 4)
+
+            tick = QPen(QColor(255, 255, 255))
+            tick.setWidthF(2.2)
+            tick.setCapStyle(Qt.PenCapStyle.RoundCap)
+            tick.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(tick)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+
+            path = QPainterPath()
+            path.moveTo(x + side * 0.26, y + side * 0.53)
+            path.lineTo(x + side * 0.44, y + side * 0.72)
+            path.lineTo(x + side * 0.75, y + side * 0.30)
+            painter.drawPath(path)
+        else:
+            pen = QPen(self.border)
+            pen.setWidthF(1.4)
+            painter.setPen(pen)
+            painter.setBrush(QColor(255, 255, 255))
+            painter.drawRoundedRect(box, 4, 4)
+
+        painter.end()
+
+
+class BSelectableRow(QWidget):
+    """Base row for :class:`BDragSelectArea`.
+
+    Subclasses only lay out their content; selection state, the check box and
+    the highlight are handled here.
+    """
+
+    selectedChanged = Signal(bool)
+
+    def __init__(self, parent=None, height: int = 58, box_size: int = 20):
+        super().__init__(parent)
+        self._selected = False
+        self._hovered = False
+        self._highlight = QColor(232, 240, 254)
+        self._hover_highlight = QColor(246, 249, 253)
+        self._divider = QColor(224, 228, 234)
+
+        self.checkbox = BCheckBox(self, box_size=box_size - 2)
+        self.setFixedHeight(height)
+        self.resize(1000, height)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        box = self.checkbox
+        box.move(self.width() - 24 - box.width(), (self.height() - box.height()) // 2)
+
+    def isSelected(self) -> bool:
+        return self._selected
+
+    def setSelected(self, selected: bool):
+        selected = bool(selected)
+        if selected == self._selected:
+            return
+        self._selected = selected
+        self.checkbox.setChecked(selected)
+        self.update()
+        self.selectedChanged.emit(selected)
+
+    def toggleSelected(self):
+        self.setSelected(not self._selected)
+
+    def setHovered(self, hovered: bool):
+        hovered = bool(hovered)
+        if hovered == self._hovered:
+            return
+        self._hovered = hovered
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        if self._selected:
+            painter.fillRect(self.rect(), self._highlight)
+        elif self._hovered:
+            painter.fillRect(self.rect(), self._hover_highlight)
+        painter.setPen(QPen(self._divider))
+        painter.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        painter.end()
+        super().paintEvent(event)
+
+
+class BDragSelectArea(BScrollArea):
+    """Scroll area with checkable rows and press-drag selection."""
+
+    selectionChanged = Signal(int)
+
+    def __init__(self, parent=None, delete_on_clear: bool = True):
+        super().__init__(parent, delete_on_clear=delete_on_clear)
+        self._dragging = False
+        self._drag_value = None
+        self._drag_row = None
+        self._hover_row = None
+        self._auto_scroll_step = 24
+        self.scroll_widget.setMouseTracking(True)
+        self.scroll_widget.installEventFilter(self)
+
+    def setGeometry(self, *args) -> None:
+        super().setGeometry(*args)
+        for widget in self.widgets:
+            widget.resize(self.scroll_widget.width(), widget.height())
+
+    def addWidget(self, widget: QWidget) -> None:
+        super().addWidget(widget)
+        widget.resize(self.scroll_widget.width(), widget.height())
+        widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        widget.selectedChanged.connect(lambda _: self._notifySelection())
+
+    def selectedWidgets(self) -> list:
+        return [widget for widget in self.widgets if widget.isSelected()]
+
+    def selectedCount(self) -> int:
+        return len(self.selectedWidgets())
+
+    def clearSelection(self):
+        for widget in self.widgets:
+            widget.setSelected(False)
+
+    def clearWidgets(self):
+        if self._dragging:
+            self._dragging = False
+            self._drag_value = None
+            self._drag_row = None
+            self.scroll_widget.releaseMouse()
+        self._hover_row = None
+        self.scroll_widget.unsetCursor()
+        super().clearWidgets()
+
+    def _notifySelection(self):
+        self.selectionChanged.emit(self.selectedCount())
+
+    def _rowAt(self, y: int):
+        for widget in reversed(self.widgets):
+            geometry = widget.geometry()
+            if geometry.y() <= y < geometry.y() + geometry.height():
+                return widget
+        return None
+
+    def _applyDrag(self, position: QPoint):
+        row = self._rowAt(position.y())
+        if row is not None and self._drag_value is not None:
+            start = end = None
+            if self._drag_row in self.widgets:
+                start = self.widgets.index(self._drag_row)
+            if start is not None:
+                end = self.widgets.index(row)
+            if start is not None and end is not None:
+                for widget in self.widgets[min(start, end):max(start, end) + 1]:
+                    widget.setSelected(self._drag_value)
+            else:
+                row.setSelected(self._drag_value)
+            self._drag_row = row
+
+        viewport = self.scroll_area.viewport()
+        viewport_position = self.scroll_widget.mapTo(viewport, position)
+        scrollbar = self.scroll_area.verticalScrollBar()
+        if viewport_position.y() < 0:
+            scrollbar.setValue(max(scrollbar.minimum(), scrollbar.value() - self._auto_scroll_step))
+        elif viewport_position.y() > viewport.height() - 1:
+            scrollbar.setValue(min(scrollbar.maximum(), scrollbar.value() + self._auto_scroll_step))
+
+    def _setHoverRow(self, row):
+        if row is self._hover_row:
+            return
+        if self._hover_row is not None:
+            self._hover_row.setHovered(False)
+        self._hover_row = row
+        if row is not None:
+            row.setHovered(True)
+        self.scroll_widget.setCursor(
+            Qt.CursorShape.PointingHandCursor if row is not None else Qt.CursorShape.ArrowCursor)
+
+    def eventFilter(self, obj, event):
+        if obj is self.scroll_widget:
+            event_type = event.type()
+
+            if event_type == QEvent.Type.MouseButtonPress and \
+                    event.button() == Qt.MouseButton.LeftButton:
+                row = self._rowAt(int(event.position().y()))
+                if row is not None:
+                    row.setSelected(not row.isSelected())
+                    self._drag_value = row.isSelected()
+                    self._drag_row = row
+                    self._dragging = True
+                    self.scroll_widget.grabMouse()
+                    return True
+
+            elif event_type == QEvent.Type.MouseMove and self._dragging:
+                self._applyDrag(event.position().toPoint())
+                return True
+
+            elif event_type == QEvent.Type.MouseMove:
+                self._setHoverRow(self._rowAt(int(event.position().y())))
+
+            elif event_type == QEvent.Type.MouseButtonRelease and self._dragging and \
+                    event.button() == Qt.MouseButton.LeftButton:
+                self._dragging = False
+                self._drag_value = None
+                self._drag_row = None
+                self.scroll_widget.releaseMouse()
+                return True
+
+            elif event_type == QEvent.Type.Leave:
+                self._setHoverRow(None)
+
+            elif event_type == QEvent.Type.ToolTip:
+                row = self._rowAt(int(event.pos().y()))
+                if row is not None and row.toolTip():
+                    QToolTip.showText(QCursor.pos(), row.toolTip(), self.scroll_widget)
+                    return True
+
+        return super().eventFilter(obj, event)
 
 
 class ClickableLabel(QLabel):
@@ -137,6 +388,32 @@ class HyperLink(ClickableText):
          text-decoration: underline; }
          QLabel:hover { color: rgb(100, 180, 255); }''')
         self.clicked.connect(lambda: webbrowser.open(url))
+
+
+class BTextButton(ClickableText):
+    """A flat, padded text button used in tool bars."""
+
+    def __init__(self, parent, text: str, primary: bool = True,
+                 width: int = 92, height: int = 36, font: QFont = None):
+        super().__init__(parent, text=text)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedSize(width, height)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if font is not None:
+            self.setFont(font)
+
+        if primary:
+            self.setStyleSheet("""
+            QLabel { color: white; background-color: rgb(47, 124, 246);
+                     border-radius: 6px; }
+            QLabel:hover { background-color: rgb(30, 102, 220); }
+            """)
+        else:
+            self.setStyleSheet("""
+            QLabel { color: rgb(47, 124, 246); background-color: rgb(236, 243, 255);
+                     border: 1px solid rgb(170, 202, 250); border-radius: 6px; }
+            QLabel:hover { background-color: rgb(220, 234, 255); }
+            """)
 
 
 class TextedCheckBox(QCheckBox):
