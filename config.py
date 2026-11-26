@@ -23,6 +23,7 @@ class SubjectInfo:
     def to_dict(self):
         return asdict(self)
 
+
 @dataclass
 class SingleEpisodeInfo:
     date: str
@@ -52,7 +53,6 @@ class AIOEncoder(JSONEncoder):
             return o.to_dict()
         super().default(o=o)
         return ''
-
 
 
 def read_json(filename):

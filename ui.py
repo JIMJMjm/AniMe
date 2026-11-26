@@ -3,7 +3,6 @@ from os import startfile
 from PySide6.QtCore import Signal
 from PySide6.QtGui import Qt, QPixmap
 from PySide6.QtWidgets import QLabel, QWidget, QApplication, QLineEdit, QMainWindow, QScrollArea
-from pyperclip import copy as copyToClipboard
 from pypinyin import slug, STYLE_NORMAL
 
 from BySide2 import ClickableText, SMALL_FONT, BFont, BLineWidget, MED_FONT, BScrollArea, SM_FONT, BComboBox, \
