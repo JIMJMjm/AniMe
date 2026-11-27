@@ -1,3 +1,4 @@
+import math
 import sys
 import webbrowser
 from typing import Callable
@@ -5,7 +6,7 @@ from typing import Callable
 from PySide6.QtCore import Qt, QRect, QPoint, QRectF, QEvent, QTimer, Signal
 from PySide6.QtGui import QFont, QPixmap, QColor, QPen, QPainter, QPainterPath, QCursor
 from PySide6.QtWidgets import QPushButton, QWidget, QScrollArea, QLabel, QButtonGroup, QAbstractButton, QCheckBox, \
-    QLineEdit, QToolTip
+    QLineEdit, QToolTip, QSizePolicy
 from rapidfuzz import process
 from typing_extensions import overload
 
@@ -78,6 +79,7 @@ class BScrollArea(QWidget):
         self.widgets.append(widget)
         self.current_y += widget.height()
         self.scroll_widget.resize(self.width() - self.neg_margin, self.current_y)
+        widget.show()
 
     def setHidden(self, hidden, /):
         super().setHidden(hidden)
@@ -230,6 +232,7 @@ class BDragSelectArea(BScrollArea):
         self._drag_row = None
         self._hover_row = None
         self._auto_scroll_step = 24
+        self.selectable = []
         self.scroll_widget.setMouseTracking(True)
         self.scroll_widget.installEventFilter(self)
 
@@ -242,16 +245,23 @@ class BDragSelectArea(BScrollArea):
         super().addWidget(widget)
         widget.resize(self.scroll_widget.width(), widget.height())
         widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        widget.selectedChanged.connect(lambda _: self._notifySelection())
+        if hasattr(widget, 'selectedChanged'):
+            widget.selectedChanged.connect(lambda _: self._notifySelection())
+            self.selectable.append(widget)
+
+    def addStaticWidget(self, widget: QWidget) -> None:
+        super().addWidget(widget)
+        widget.resize(self.scroll_widget.width(), widget.height())
+        widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def selectedWidgets(self) -> list:
-        return [widget for widget in self.widgets if widget.isSelected()]
+        return [widget for widget in self.selectable if widget.isSelected()]
 
     def selectedCount(self) -> int:
         return len(self.selectedWidgets())
 
     def clearSelection(self):
-        for widget in self.widgets:
+        for widget in self.selectable:
             widget.setSelected(False)
 
     def clearWidgets(self):
@@ -261,6 +271,7 @@ class BDragSelectArea(BScrollArea):
             self._drag_row = None
             self.scroll_widget.releaseMouse()
         self._hover_row = None
+        self.selectable = []
         self.scroll_widget.unsetCursor()
         super().clearWidgets()
 
@@ -276,14 +287,14 @@ class BDragSelectArea(BScrollArea):
 
     def _applyDrag(self, position: QPoint):
         row = self._rowAt(position.y())
-        if row is not None and self._drag_value is not None:
+        if row in self.selectable and self._drag_value is not None:
             start = end = None
-            if self._drag_row in self.widgets:
-                start = self.widgets.index(self._drag_row)
+            if self._drag_row in self.selectable:
+                start = self.selectable.index(self._drag_row)
             if start is not None:
-                end = self.widgets.index(row)
+                end = self.selectable.index(row)
             if start is not None and end is not None:
-                for widget in self.widgets[min(start, end):max(start, end) + 1]:
+                for widget in self.selectable[min(start, end):max(start, end) + 1]:
                     widget.setSelected(self._drag_value)
             else:
                 row.setSelected(self._drag_value)
@@ -298,6 +309,8 @@ class BDragSelectArea(BScrollArea):
             scrollbar.setValue(min(scrollbar.maximum(), scrollbar.value() + self._auto_scroll_step))
 
     def _setHoverRow(self, row):
+        if row not in self.selectable:
+            row = None
         if row is self._hover_row:
             return
         if self._hover_row is not None:
@@ -315,7 +328,7 @@ class BDragSelectArea(BScrollArea):
             if event_type == QEvent.Type.MouseButtonPress and \
                     event.button() == Qt.MouseButton.LeftButton:
                 row = self._rowAt(int(event.position().y()))
-                if row is not None:
+                if row in self.selectable:
                     row.setSelected(not row.isSelected())
                     self._drag_value = row.isSelected()
                     self._drag_row = row
@@ -414,6 +427,138 @@ class BTextButton(ClickableText):
                      border: 1px solid rgb(170, 202, 250); border-radius: 6px; }
             QLabel:hover { background-color: rgb(220, 234, 255); }
             """)
+
+
+class BStarRating(QWidget):
+    """Five painted stars representing a score from 0 to 10."""
+
+    ratingChanged = Signal(float)
+
+    def __init__(self, parent=None, rating: float = 0.0, star_size: int = 16,
+                 clickable: bool = False,
+                 active_color: tuple[int, int, int] = (242, 176, 30),
+                 idle_color: tuple[int, int, int] = (214, 218, 224)):
+        super().__init__(parent)
+        self.star_size = star_size
+        self.clickable = clickable
+        self.active_color = QColor(*active_color)
+        self.idle_color = QColor(*idle_color)
+        self._rating = 0.0
+        self.setFixedSize(5 * star_size + 8, star_size + 2)
+        if clickable:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setRating(rating)
+
+    def setRating(self, rating: float):
+        try:
+            rating = float(rating)
+        except (TypeError, ValueError):
+            rating = 0.0
+        self._rating = max(0.0, min(10.0, rating))
+        self.update()
+
+    def rating(self) -> float:
+        return self._rating
+
+    def _star_path(self, cx: float, cy: float, outer: float, inner: float) -> QPainterPath:
+        path = QPainterPath()
+        for index in range(10):
+            radius = outer if index % 2 == 0 else inner
+            angle = -math.pi / 2 + index * math.pi / 5
+            x = cx + radius * math.cos(angle)
+            y = cy + radius * math.sin(angle)
+            if index == 0:
+                path.moveTo(x, y)
+            else:
+                path.lineTo(x, y)
+        path.closeSubpath()
+        return path
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+
+        size = self.star_size
+        for index in range(5):
+            x = index * (size + 2) + 2
+            y = 1
+            path = self._star_path(x + size / 2, y + size / 2, size / 2 - 1, (size / 2 - 1) * 0.45)
+
+            painter.setBrush(self.idle_color)
+            painter.drawPath(path)
+
+            level = self._rating - index * 2
+            if level <= 0:
+                continue
+            painter.save()
+            painter.setClipRect(QRectF(x, y, size * min(level, 2) / 2, size))
+            painter.setBrush(self.active_color)
+            painter.drawPath(path)
+            painter.restore()
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if not self.clickable or event.button() != Qt.MouseButton.LeftButton:
+            return
+        x = event.position().x()
+        index = max(0, min(4, int(x // (self.star_size + 2))))
+        local = x - index * (self.star_size + 2) - 2
+        value = index * 2 + (1 if local < self.star_size / 2 else 2)
+        self.setRating(value)
+        self.ratingChanged.emit(self._rating)
+
+
+class BFlowGrid(QWidget):
+    """A left-aligned grid whose column count follows the available width."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.widgets = []
+        self.child_size = (292, 204)
+        self.gap = (12, 12)
+        self.margin = (20, 16)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
+    def setChildSize(self, width: int, height: int):
+        self.child_size = (width, height)
+        self.relayout()
+
+    def addWidget(self, widget: QWidget):
+        widget.setParent(self)
+        self.widgets.append(widget)
+        self.relayout()
+        widget.show()
+
+    def clear(self):
+        for widget in self.widgets:
+            widget.hide()
+            widget.setParent(None)
+            widget.deleteLater()
+        self.widgets = []
+        self.relayout()
+
+    def relayout(self):
+        child_width, child_height = self.child_size
+        gap_x, gap_y = self.gap
+        margin_x, margin_y = self.margin
+
+        usable = max(child_width, self.width() - 2 * margin_x)
+        columns = max(1, (usable + gap_x) // (child_width + gap_x))
+
+        for index, widget in enumerate(self.widgets):
+            row, column = divmod(index, columns)
+            widget.setGeometry(margin_x + column * (child_width + gap_x),
+                               margin_y + row * (child_height + gap_y),
+                               child_width, child_height)
+
+        rows = (len(self.widgets) + columns - 1) // columns
+        height = margin_y * 2 + rows * child_height + max(0, rows - 1) * gap_y
+        self.setMinimumHeight(height)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.relayout()
 
 
 class TextedCheckBox(QCheckBox):
@@ -841,7 +986,8 @@ class BPageManager:
         pageToDel.setHidden(True)
         pageToDel.setParent(self.veil)
 
-        self.page[-1].setHidden(False)
+        if self.page:
+            self.page[-1].setHidden(False)
 
     def returnToZero(self):
         # print('Return to zero')

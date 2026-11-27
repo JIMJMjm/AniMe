@@ -6,11 +6,7 @@ import requests as rq
 
 from config import SubjectInfo, SingleEpisodeInfo, SingleLinkInfo, AIOEncoder
 
-TOKENS = {
-    'AniMe_Dev_0.1.0': 'O4Lue7jSHf0tw5uT2kZcBdYrCmcXhuVd5IXpcqcM'
-}
 HEADER = {
-    'Authorization': 'Bearer ' + TOKENS['AniMe_Dev_0.1.0'],
     'User-Agent': 'JIM_JMJm/AniMe/0.1.0'
 }
 HEADER1 = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -18,22 +14,38 @@ HEADER1 = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 
 
 def get_subject(subject_id):
-    r1 = rq.get(f'https://api.bgm.tv/v0/subjects/{subject_id}', headers=HEADER)
+    r1 = rq.get(f'https://api.bgm.tv/v0/subjects/{subject_id}', headers=HEADER, timeout=30)
+    r1.raise_for_status()
     return json.loads(r1.text)
 
 
 def get_subject_episodes(subject_id):
-    r1 = rq.get(f'https://api.bgm.tv/v0/episodes?subject_id={subject_id}', headers=HEADER)
-    return json.loads(r1.text)
+    collected = []
+    offset = 0
+    while True:
+        r1 = rq.get('https://api.bgm.tv/v0/episodes',
+                    params={'subject_id': subject_id, 'limit': 100, 'offset': offset},
+                    headers=HEADER, timeout=30)
+        r1.raise_for_status()
+        payload = json.loads(r1.text)
+        data = payload.get('data') or []
+        collected.extend(data)
+        total = payload.get('total')
+        offset += len(data)
+        if not data or len(data) < 100 or (total is not None and offset >= total):
+            break
+    return {'data': collected}
 
 
 def get_subject_links(subject_id):
-    r1 = rq.get(f'https://api.bgm.tv/v0/subjects/{subject_id}/subjects', headers=HEADER)
+    r1 = rq.get(f'https://api.bgm.tv/v0/subjects/{subject_id}/subjects', headers=HEADER, timeout=30)
+    r1.raise_for_status()
     return json.loads(r1.text)
 
 
 def get_picture_bgm(url):
-    r1 = rq.get(url, headers=HEADER)
+    r1 = rq.get(url, headers=HEADER, timeout=30)
+    r1.raise_for_status()
     return r1.content
 
 
